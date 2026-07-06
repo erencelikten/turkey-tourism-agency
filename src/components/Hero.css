@@ -10,6 +10,9 @@
   height: 100vh;
   width: 100%;
   overflow: hidden;
+  /* Hardware acceleration for the sticky container */
+  will-change: transform;
+  transform: translateZ(0);
 }
 
 .hero-video-container {
@@ -26,6 +29,9 @@
   height: 100%;
   object-fit: cover;
   opacity: 0.8;
+  /* Hardware acceleration for the video element */
+  will-change: transform;
+  transform: translateZ(0);
 }
 
 .hero-overlay {
@@ -36,6 +42,7 @@
   height: 100%;
   background: linear-gradient(to bottom, rgba(10, 10, 10, 0.7) 0%, rgba(10, 10, 10, 0.3) 50%, rgba(10, 10, 10, 0.9) 100%);
   z-index: 2;
+  pointer-events: none;
 }
 
 .hero-content {
@@ -48,7 +55,12 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  transition: opacity 0.2s ease-out;
+  transition: opacity 0.1s linear;
+  
+  /* Critical for GPU Acceleration to prevent lag on Android/Windows */
+  will-change: opacity, transform;
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
 .hero-text-wrapper {
@@ -118,6 +130,7 @@
   align-items: center;
   gap: 1rem;
   transition: opacity 0.3s ease;
+  will-change: opacity;
 }
 
 .scroll-indicator span {

@@ -10,9 +10,16 @@ const Hero: React.FC = () => {
   const [activePhase, setActivePhase] = useState(0);
   const [opacities, setOpacities] = useState([1, 0, 0]);
 
+  // Use refs to store mutable values for the animation frame loop without causing re-renders
+  const scrollTarget = useRef(0);
+  const currentVideoTime = useRef(0);
+  const rafId = useRef<number | null>(null);
+
   useEffect(() => {
+    // 1. SCROLL LISTENER (Passive & Lightweight)
+    // Only updates the target value, does NOT interact with the DOM or Video directly
     const handleScroll = () => {
-      if (!videoRef.current || !containerRef.current) return;
+      if (!containerRef.current) return;
       
       const containerTop = containerRef.current.offsetTop;
       const containerHeight = containerRef.current.offsetHeight;
@@ -21,52 +28,73 @@ const Hero: React.FC = () => {
       const scrollTop = window.scrollY;
       
       if (scrollTop >= containerTop && scrollTop <= containerTop + containerHeight) {
-        // Progress from 0 to 1
-        const scrollProgress = (scrollTop - containerTop) / (containerHeight - windowHeight);
-        const clampedProgress = Math.max(0, Math.min(1, scrollProgress));
-        
-        const duration = isNaN(videoRef.current.duration) ? 10 : videoRef.current.duration;
-        videoRef.current.currentTime = clampedProgress * duration;
-
-        // Phase calculations for scroll-telling
-        // Phase 0: 0.0 to 0.25 (fully visible at 0, fading out 0.2-0.3)
-        // Phase 1: 0.35 to 0.6 (fading in 0.3-0.4, fully visible 0.4-0.6, fading out 0.6-0.7)
-        // Phase 2: 0.7 to 1.0 (fading in 0.7-0.8, fully visible 0.8-1.0)
-        
-        let op0 = 0, op1 = 0, op2 = 0;
-        let phase = 0;
-
-        if (clampedProgress < 0.3) {
-          op0 = 1 - Math.max(0, (clampedProgress - 0.2) * 10); // fades out from 0.2 to 0.3
-          phase = 0;
-        } else if (clampedProgress < 0.65) {
-          if (clampedProgress < 0.4) {
-            op1 = (clampedProgress - 0.3) * 10; // fades in from 0.3 to 0.4
-          } else if (clampedProgress < 0.55) {
-            op1 = 1;
-          } else {
-            op1 = 1 - (clampedProgress - 0.55) * 10; // fades out from 0.55 to 0.65
-          }
-          phase = 1;
-        } else {
-          op2 = Math.min(1, Math.max(0, (clampedProgress - 0.65) * 10)); // fades in 0.65 to 0.75
-          phase = 2;
-        }
-
-        setOpacities([op0, op1, op2]);
-        setActivePhase(phase);
+        // Calculate target progress from 0 to 1
+        const rawProgress = (scrollTop - containerTop) / (containerHeight - windowHeight);
+        scrollTarget.current = Math.max(0, Math.min(1, rawProgress));
       }
     };
 
-    const videoElement = videoRef.current;
-    if (videoElement) {
-      videoElement.pause();
-    }
+    // 2. RENDER LOOP (requestAnimationFrame)
+    // Runs at 60fps, smoothly interpolates values and updates DOM only when necessary
+    const updateFrame = () => {
+      if (videoRef.current) {
+        const duration = isNaN(videoRef.current.duration) || videoRef.current.duration === 0 ? 10 : videoRef.current.duration;
+        const targetTime = scrollTarget.current * duration;
 
+        // Only update if the difference is significant (prevents CPU thrashing on Android/Windows)
+        if (Math.abs(currentVideoTime.current - targetTime) > 0.05) {
+          // Optional: Smooth interpolation can be added here, but direct assignment is often best for scroll-linked
+          videoRef.current.currentTime = targetTime;
+          currentVideoTime.current = targetTime;
+        }
+
+        // Calculate Phases
+        const progress = scrollTarget.current;
+        let op0 = 0, op1 = 0, op2 = 0;
+        let phase = 0;
+
+        if (progress < 0.3) {
+          op0 = 1 - Math.max(0, (progress - 0.2) * 10);
+          phase = 0;
+        } else if (progress < 0.65) {
+          if (progress < 0.4) {
+            op1 = (progress - 0.3) * 10;
+          } else if (progress < 0.55) {
+            op1 = 1;
+          } else {
+            op1 = 1 - (progress - 0.55) * 10;
+          }
+          phase = 1;
+        } else {
+          op2 = Math.min(1, Math.max(0, (progress - 0.65) * 10));
+          phase = 2;
+        }
+
+        // Only update React state if phase or opacities significantly changed to avoid infinite re-renders
+        setOpacities((prev) => {
+          if (
+            Math.abs(prev[0] - op0) > 0.05 || 
+            Math.abs(prev[1] - op1) > 0.05 || 
+            Math.abs(prev[2] - op2) > 0.05
+          ) {
+            return [op0, op1, op2];
+          }
+          return prev;
+        });
+
+        setActivePhase((prev) => (prev !== phase ? phase : prev));
+      }
+
+      rafId.current = requestAnimationFrame(updateFrame);
+    };
+
+    // Start the loop
+    rafId.current = requestAnimationFrame(updateFrame);
     window.addEventListener('scroll', handleScroll, { passive: true });
     
     return () => {
       window.removeEventListener('scroll', handleScroll);
+      if (rafId.current) cancelAnimationFrame(rafId.current);
     };
   }, []);
 
@@ -80,7 +108,9 @@ const Hero: React.FC = () => {
             className="hero-video" 
             muted 
             playsInline
+            autoPlay
             preload="auto"
+            poster="/assets/hero.jpg"
           >
             <source src="/assets/bg.mp4" type="video/mp4" />
           </video>
